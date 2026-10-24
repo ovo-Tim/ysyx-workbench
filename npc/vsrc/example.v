@@ -1,4 +1,4 @@
-module our(
+module example(
   input a,
   input b,
   output f

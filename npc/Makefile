@@ -3,8 +3,8 @@ all:
 
 sim:
 	$(call git_commit, "sim RTL") # DO NOT REMOVE THIS LINE!!!
-	verilator --cc --exe --build -j 0 -Wall --trace-fst  csrc/sim_main.cpp vsrc/our.v
-	./obj_dir/Vour
+	verilator --cc --exe --build -j 0 -Wall --trace-fst  csrc/main.cpp vsrc/example.v
+	./obj_dir/Vexample
 	gtkwave obj_dir/wave.fst
 
 

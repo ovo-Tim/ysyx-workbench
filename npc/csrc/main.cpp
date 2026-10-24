@@ -1,5 +1,5 @@
 
-#include "Vour.h"
+#include "Vexample.h"
 #include "verilated.h"
 #include "verilated_fst_c.h"  // Added for FST tracing
 
@@ -13,7 +13,7 @@ int main(int argc, char** argv) {
 
   // Enable waveform tracing
   contextp->traceEverOn(true);
-  Vour* top = new Vour{contextp};
+  Vexample* top = new Vexample{contextp};
 
   // Create and open FST waveform
   VerilatedFstC* tfp = new VerilatedFstC;
