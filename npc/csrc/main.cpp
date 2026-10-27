@@ -1,58 +1,36 @@
+#include <nvboard.h>
+#include <Vtop.h>
 
-#include "Vexample.h"
-#include "verilated.h"
-#include "verilated_fst_c.h"  // Added for FST tracing
+static TOP_NAME dut;
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <assert.h>
+void nvboard_bind_all_pins(TOP_NAME *top);
 
-int main(int argc, char** argv) {
-  VerilatedContext* contextp = new VerilatedContext;
-  contextp->commandArgs(argc, argv);
+static void single_cycle()
+{
+  dut.clk = 0;
+  dut.eval();
+  dut.clk = 1;
+  dut.eval();
+}
 
-  // Enable waveform tracing
-  contextp->traceEverOn(true);
-  Vexample* top = new Vexample{contextp};
+static void reset(int n)
+{
+  dut.rst = 1;
+  while (n-- > 0)
+    single_cycle();
+  dut.rst = 0;
+}
 
-  // Create and open FST waveform
-  VerilatedFstC* tfp = new VerilatedFstC;
-  top->trace(tfp, 99);
-  tfp->open("obj_dir/wave.fst");
+int main()
+{
+  nvboard_bind_all_pins(&dut);
+  nvboard_init();
 
-  // Set simulation limit
-  const int MAX_CYCLES = 100;
+  reset(10);
 
-  for (int cycle = 0;
-       cycle < MAX_CYCLES && !contextp->gotFinish();
-  cycle++) {
-
-    int a = rand() & 1;
-    int b = rand() & 1;
-
-    top->a = a;
-    top->b = b;
-
-    top->eval();
-
-    printf("a = %d, b = %d, f = %d\n",
-           a, b, top->f);
-
-    // Dump waveform at current simulation time
-    tfp->dump(contextp->time());
-
-    // Advance simulation time
-    contextp->timeInc(1);
+  while (1)
+  {
+    nvboard_update();
+    single_cycle();
   }
-
-  // Close waveform
-  tfp->close();
-
-  top->final();
-
-  delete tfp;
-  delete top;
-  delete contextp;
-
-  return 0;
 }
