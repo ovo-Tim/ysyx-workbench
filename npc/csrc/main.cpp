@@ -1,5 +1,6 @@
 #include <nvboard.h>
 #include <Vtop.h>
+#include <semu.cpp>
 
 static TOP_NAME dut;
 
