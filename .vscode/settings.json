@@ -3,7 +3,7 @@
     "verilog.linting.linter": "verilator",
     "verilog.linting.verilator.arguments": "--language 1800-2017 -Wall --top-module top -F verilator.f --Wno-MODDUP --Wno-DECLFILENAME",
     "verilog.linting.verilator.includePath": [
-        "${workspaceFolder}/npc/vsrc"
+        "npc/vsrc"
     ],
     "verilog.linting.verilator.runAtFileLocation": false
 }
