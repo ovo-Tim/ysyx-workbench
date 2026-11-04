@@ -1,37 +1,46 @@
-#include <nvboard.h>
-#include <Vtop.h>
-#include <semu.cpp>
+#include "Vtop.h"
+#include "Vtop___024root.h"
+#include "verilated.h"
+#include "semu.cpp"
+#include <unistd.h>
 
-static TOP_NAME dut;
-
-void nvboard_bind_all_pins(TOP_NAME *top);
-
-static void single_cycle()
+void cycle_dut(Vtop *top)
 {
-  dut.clk = 0;
-  dut.eval();
-  dut.clk = 1;
-  dut.eval();
+  top->clk = 1;
+  top->eval();
+  top->clk = 0;
+  top->eval();
 }
 
-static void reset(int n)
+void rst(Vtop *top)
 {
-  dut.rst = 1;
-  while (n-- > 0)
-    single_cycle();
-  dut.rst = 0;
+  top->rst = 1;
+  cycle_dut(top);
+  top->rst = 0;
+  top->eval();
 }
 
-int main()
+int main(int argc, char **argv)
 {
-  nvboard_bind_all_pins(&dut);
-  nvboard_init();
-
-  reset(10);
-
-  while (1)
+  VerilatedContext *contextp = new VerilatedContext;
+  contextp->commandArgs(argc, argv);
+  Vtop *top = new Vtop{contextp};
+  rst(top);
+  if (!init_rom("semu/resource/rom.txt"))
   {
-    nvboard_update();
-    single_cycle();
+    std::fprintf(stderr, "cannot open semu/resource/rom.txt (run from verilator/)\n");
+    return 1;
   }
+  while (!contextp->gotFinish())
+  {
+    cycle_dut(top);
+    cycle_emu();
+    uint8_t *dut_regs = &top->rootp->top__DOT__my_cpu__DOT__my_ram__DOT__regs[0];
+    check_regs(dut_regs);
+    // std::printf("%d \n", top->res);
+    usleep(50 * 1000);
+  }
+  delete top;
+  delete contextp;
+  return 0;
 }

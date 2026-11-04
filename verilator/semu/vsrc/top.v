@@ -1,6 +1,7 @@
 module top(
     input clk,
     input rst,
+    output reg [7:0] res,
     output reg [7:0] seg0,
     output reg [7:0] seg1,
     output reg [7:0] seg2
@@ -12,6 +13,7 @@ module top(
     wire [2:0] idx;
     scpu my_cpu (clk, rst, in, io, idx, out);
     bcd7seg my_seg(dsp, seg0, seg1, seg2);
+    assign res = dsp;
     always @(posedge clk) begin
         if (!io) begin
             dsp <= out;
