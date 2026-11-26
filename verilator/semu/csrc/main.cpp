@@ -37,7 +37,7 @@ int main(int argc, char **argv)
     cycle_emu();
     uint8_t *dut_regs = &top->rootp->top__DOT__my_cpu__DOT__my_ram__DOT__regs[0];
     check_regs(dut_regs);
-    // std::printf("%d \n", top->res);
+    std::printf("%d \n", top->res);
     usleep(50 * 1000);
   }
   delete top;

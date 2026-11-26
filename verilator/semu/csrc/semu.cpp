@@ -5,6 +5,7 @@
 uint8_t pc = 0;
 uint8_t ram[4];
 uint8_t rom[256];
+const uint8_t IN = 9;
 
 bool init_rom(const char *path)
 {
@@ -43,6 +44,15 @@ void cycle_emu()
         break;
     case 0b10:
         ram[get_pos(cmd, 4, 5)] = get_pos(cmd, 0, 1) << get_pos(cmd, 2, 3);
+        break;
+    case 0b01: // io
+        if (get_pos(cmd, 3, 3) == 1)
+        {
+            if (get_pos(cmd, 0, 2) == 0)
+            {
+                ram[get_pos(cmd, 4, 5)] = IN;
+            }
+        }
         break;
     case 0b11:
         if (ram[0] != ram[get_pos(cmd, 1, 0)])

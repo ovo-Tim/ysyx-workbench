@@ -8,7 +8,7 @@ module top(
 );
     wire [7:0] out;
     reg  [7:0] dsp;
-    wire [7:0] in = 8'b0; // no switch bound for now
+    wire [7:0] in = 8'd9; // no switch bound for now
     wire io;
     wire [2:0] idx;
     scpu my_cpu (clk, rst, in, io, idx, out);
