@@ -14,3 +14,5 @@ run:
 
 %:
 	@:
+
+include ../Makefile
