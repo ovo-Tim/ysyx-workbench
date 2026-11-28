@@ -1,0 +1,5 @@
+BasedOnStyle: Google
+# Set maximum characters per line before auto-breaking (0 disables auto-wrapping)
+ColumnLimit: 80
+# Control line breaks before curly braces (Attach = K&R style, Allman = new line)
+BreakBeforeBraces: Attach

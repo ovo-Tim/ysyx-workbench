@@ -1,0 +1,168 @@
+// Black-box test harness for csrc/emu.cpp. The emulator source is linked
+// unmodified; this file only declares its globals/functions.
+//
+// Build (from the repo root or csrc/):
+//   g++ -std=c++17 -O0 -g -Wall -Wextra -o test_emu test_emu.cpp emu.cpp
+// Run:
+//   ./test_emu            # finds program.hex in cwd or csrc/
+//   ./test_emu <hex-file>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+
+extern uint32_t pc;
+extern uint32_t gpr[32];
+extern uint32_t ram[1024], rom[1024];
+
+bool init_rom(const char* path);
+uint32_t sign_fix(uint32_t sour, int len);
+uint32_t get_pos(uint32_t sour, int sta, int end);
+void op_imm(uint32_t cmd);
+void cycle_emu();
+
+static int total, fails;
+
+static void reset() {
+  pc = 0;
+  std::memset(gpr, 0, sizeof gpr);
+  std::memset(ram, 0, sizeof ram);
+  std::memset(rom, 0, sizeof rom);
+}
+
+static void expect(const char* what, uint32_t want, uint32_t got) {
+  ++total;
+  bool ok = want == got;
+  if (!ok) ++fails;
+  std::printf("  [%s] %-46s want=0x%08x got=0x%08x\n", ok ? "PASS" : "FAIL",
+              what, want, got);
+}
+
+static void expect_true(const char* what, bool ok) {
+  ++total;
+  if (!ok) ++fails;
+  std::printf("  [%s] %s\n", ok ? "PASS" : "FAIL", what);
+}
+
+static const char* pick_program(int argc, char** argv) {
+  if (argc > 1) return argv[1];
+  const char* candidates[] = {"program.hex", "csrc/program.hex"};
+  for (const char* c : candidates) {
+    std::ifstream f(c);
+    if (f) return c;
+  }
+  return candidates[0];
+}
+
+int main(int argc, char** argv) {
+  const char* prog = pick_program(argc, argv);
+
+  std::printf("== 1. init_rom ==\n");
+  reset();
+  expect_true("missing file -> false", !init_rom("does_not_exist.hex"));
+  expect_true("program image -> true", init_rom(prog));
+  const uint32_t words[6] = {0x01400513, 0x010000e7, 0x00c000e7,
+                             0x00c00067, 0x00a50513, 0x00008067};
+  for (int i = 0; i < 6; i++) {
+    char label[64];
+    std::snprintf(label, sizeof label, "rom[%d] == program word", i);
+    expect(label, words[i], rom[i]);
+  }
+
+  std::printf("== 2. field decode of 0x01400513 (addi a0,zero,20) ==\n");
+  expect("opcode  cmd[6:0]", 0x13, get_pos(0x01400513, 0, 6));
+  expect("rd      cmd[11:7]", 10, get_pos(0x01400513, 7, 11));
+  expect("funct3  cmd[14:12]", 0, get_pos(0x01400513, 12, 14));
+  expect("rs1     cmd[19:15]", 0, get_pos(0x01400513, 15, 19));
+  expect("imm     cmd[31:20]", 0x14, get_pos(0x01400513, 20, 31));
+
+  std::printf("== 3. sign_fix ==\n");
+  expect("sign_fix(0x000,12)", 0x00000000, sign_fix(0x000, 12));
+  expect("sign_fix(0x7ff,12)", 0x000007ff, sign_fix(0x7ff, 12));
+  expect("sign_fix(0x800,12)", 0xfffff800, sign_fix(0x800, 12));
+  expect("sign_fix(0xfff,12)", 0xffffffff, sign_fix(0xfff, 12));
+
+  std::printf("== 4. op_imm ==\n");
+  reset();
+  gpr[10] = 20;
+  op_imm(0x00a50513);  // addi a0,a0,10
+  expect("addi a0,a0,10 -> a0", 30, gpr[10]);
+  reset();
+  op_imm(0xfff00513);  // addi a0,zero,-1
+  expect("addi a0,zero,-1 -> a0", 0xffffffff, gpr[10]);
+
+  std::printf("== 5. pc advance on non-jump instruction ==\n");
+  reset();
+  init_rom(prog);
+  cycle_emu();  // addi at 0x0
+  expect("pc after one addi (RISC-V: +4)", 4, pc);
+  expect("a0 after one addi", 20, gpr[10]);
+
+  std::printf("== 6. given program, 8 cycles ==\n");
+  reset();
+  init_rom(prog);
+  for (int i = 0; i < 8; i++) {
+    std::printf("    cyc %d: pc=0x%08x instr=0x%08x a0=%u\n", i, pc,
+                rom[pc >> 2], gpr[10]);
+    cycle_emu();
+  }
+  expect("final pc (RISC-V: halt loop at 0x0c)", 0x0c, pc);
+  expect("final a0 (RISC-V: 20+10)", 30, gpr[10]);
+
+  std::printf("== 7. jalr a0-free path: execute the 0x4 instruction ==\n");
+  reset();
+  init_rom(prog);
+  pc = 4;
+  cycle_emu();  // jalr ra,16(zero)
+  expect("jalr ra,16(zero) -> pc (RISC-V: 0x10)", 0x10, pc);
+  expect("jalr ra,16(zero) -> ra", 8, gpr[1]);
+
+  std::printf("== 8. jal control-flow ==\n");
+  reset();
+  rom[0] = 0x008000ef;  // jal ra,+8
+  cycle_emu();
+  expect("jal ra,+8 -> pc", 8, pc);
+  expect("jal ra,+8 -> ra", 4, gpr[1]);
+
+  reset();
+  pc = 0x100;
+  rom[0x40] = 0xffdff0ef;  // jal ra,-4
+  cycle_emu();
+  expect("jal ra,-4 -> pc", 0xfc, pc);
+  expect("jal ra,-4 -> ra", 0x104, gpr[1]);
+
+  reset();
+  rom[0] = 0x000800ef;  // jal ra,+0x80000
+  cycle_emu();
+  expect("jal ra,+0x80000 -> pc", 0x80000, pc);
+  expect("jal ra,+0x80000 -> ra", 4, gpr[1]);
+
+  reset();
+  pc = 0xffc;  // last rom word, keeps fetch in bounds
+  rom[1023] = 0x800000ef;  // jal ra,-0x100000
+  cycle_emu();
+  expect("jal ra,-0x100000 -> pc", 0xfff00ffc, pc);
+  expect("jal ra,-0x100000 -> ra", 0x1000, gpr[1]);
+
+  std::printf("== 9. jalr base operand: gpr or ram? ==\n");
+  reset();
+  gpr[5] = 0x20;
+  ram[5] = 0x40;
+  pc = 0x100;
+  rom[0x40] = 0x00028067;  // jalr zero,0(x5)
+  cycle_emu();
+  expect("jalr zero,0(x5): gpr[5]=0x20, ram[5]=0x40", 0x20, pc);
+
+  std::printf("== 10. x0 must stay hardwired zero ==\n");
+  reset();
+  pc = 0;
+  rom[0] = 0x01000067;  // jalr zero,16(zero)
+  cycle_emu();
+  expect("jalr zero,16(zero) leaves x0", 0, gpr[0]);
+  reset();
+  op_imm(0x00500013);  // addi zero,zero,5
+  expect("addi zero,zero,5 leaves x0", 0, gpr[0]);
+
+  std::printf("\n%d checks, %d failed\n", total, fails);
+  return fails ? 1 : 0;
+}
