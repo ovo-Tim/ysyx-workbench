@@ -4,7 +4,7 @@
 // Build (from the repo root or csrc/):
 //   g++ -std=c++17 -O0 -g -Wall -Wextra -o test_emu test_emu.cpp emu.cpp
 // Run:
-//   ./test_emu            # finds program.hex in cwd or csrc/
+//   ./test_emu            # finds program.hex / addi_neg.hex in cwd or csrc/
 //   ./test_emu <hex-file>
 #include <cstdint>
 #include <cstdio>
@@ -44,18 +44,22 @@ static void expect_true(const char* what, bool ok) {
   std::printf("  [%s] %s\n", ok ? "PASS" : "FAIL", what);
 }
 
+static const char* pick_file(const char* in_cwd, const char* in_root) {
+  std::ifstream f(in_cwd);
+  if (f) return in_cwd;
+  std::ifstream g(in_root);
+  if (g) return in_root;
+  return in_cwd;
+}
+
 static const char* pick_program(int argc, char** argv) {
   if (argc > 1) return argv[1];
-  const char* candidates[] = {"program.hex", "csrc/program.hex"};
-  for (const char* c : candidates) {
-    std::ifstream f(c);
-    if (f) return c;
-  }
-  return candidates[0];
+  return pick_file("program.hex", "csrc/program.hex");
 }
 
 int main(int argc, char** argv) {
   const char* prog = pick_program(argc, argv);
+  const char* neg = pick_file("addi_neg.hex", "csrc/addi_neg.hex");
 
   std::printf("== 1. init_rom ==\n");
   reset();
@@ -162,6 +166,26 @@ int main(int argc, char** argv) {
   reset();
   op_imm(0x00500013);  // addi zero,zero,5
   expect("addi zero,zero,5 leaves x0", 0, gpr[0]);
+
+  std::printf("== 11. addi with negative immediates (executed) ==\n");
+  reset();
+  expect_true("negative-immediate image -> true", init_rom(neg));
+  for (int i = 0; i < 12; i++) {
+    std::printf("    pc=0x%08x instr=0x%08x\n", pc, rom[pc >> 2]);
+    cycle_emu();
+  }
+  expect("addi x1,x0,-1", 0xffffffff, gpr[1]);
+  expect("addi x2,x0,-2", 0xfffffffe, gpr[2]);
+  expect("addi x3,x0,-2048 (imm min)", 0xfffff800, gpr[3]);
+  expect("addi x4,x0,+2047 (no extension)", 0x000007ff, gpr[4]);
+  expect("addi x5,x0,-2047", 0xfffff801, gpr[5]);
+  expect("addi x6,x1,-1 (reg + neg imm)", 0xfffffffe, gpr[6]);
+  expect("addi x7,x4,-1 (pos + neg imm)", 0x000007fe, gpr[7]);
+  expect("addi x8,x3,+1 (imm min + 1)", 0xfffff801, gpr[8]);
+  expect("addi x0,x0,-1 leaves x0", 0, gpr[0]);
+  expect("addi x9,x9,-1 (x9 was 0)", 0xffffffff, gpr[9]);
+  expect("addi x10,x0,-1365", 0xfffffaab, gpr[10]);
+  expect("pc after 12 instructions (halt at 0x2c)", 0x2c, pc);
 
   std::printf("\n%d checks, %d failed\n", total, fails);
   return fails ? 1 : 0;
