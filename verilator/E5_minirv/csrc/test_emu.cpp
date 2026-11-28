@@ -60,6 +60,7 @@ static const char* pick_program(int argc, char** argv) {
 int main(int argc, char** argv) {
   const char* prog = pick_program(argc, argv);
   const char* neg = pick_file("addi_neg.hex", "csrc/addi_neg.hex");
+  const char* alu = pick_file("add_lui.hex", "csrc/add_lui.hex");
 
   std::printf("== 1. init_rom ==\n");
   reset();
@@ -186,6 +187,29 @@ int main(int argc, char** argv) {
   expect("addi x9,x9,-1 (x9 was 0)", 0xffffffff, gpr[9]);
   expect("addi x10,x0,-1365", 0xfffffaab, gpr[10]);
   expect("pc after 12 instructions (halt at 0x2c)", 0x2c, pc);
+
+  std::printf("== 12. add (R-type) and lui (U-type) ==\n");
+  reset();
+  expect_true("add/lui image -> true", init_rom(alu));
+  for (int i = 0; i < 18; i++) {
+    std::printf("    pc=0x%08x instr=0x%08x\n", pc, rom[pc >> 2]);
+    cycle_emu();
+  }
+  expect("addi x1,x0,20", 0x00000014, gpr[1]);
+  expect("addi x2,x0,22", 0x00000016, gpr[2]);
+  expect("add x3,x1,x2", 0x0000002a, gpr[3]);
+  expect("add x4,x1,x1", 0x00000028, gpr[4]);
+  expect("lui x5,0x12345", 0x12345000, gpr[5]);
+  expect("add x8 = -1 + 2 (wrap)", 0x00000001, gpr[8]);
+  expect("add x9 = -1 + -1", 0xfffffffe, gpr[9]);
+  expect("lui x10,0xfffff", 0xfffff000, gpr[10]);
+  expect("lui+addi x11 = 0xfffff7ff", 0xfffff7ff, gpr[11]);
+  expect("lui x12,0x80000", 0x80000000, gpr[12]);
+  expect("add x13 = 0x80000000 + 20", 0x80000014, gpr[13]);
+  expect("add x15 = -2048 + -2048", 0xfffff000, gpr[15]);
+  expect("lui/add with rd=x0 leave x0", 0, gpr[0]);
+  expect("add x16,x0,x3", 0x0000002a, gpr[16]);
+  expect("pc after 18 instructions", 0x48, pc);
 
   std::printf("\n%d checks, %d failed\n", total, fails);
   return fails ? 1 : 0;
