@@ -13,7 +13,8 @@
 
 extern uint32_t pc;
 extern uint32_t gpr[32];
-extern uint32_t ram[1024], rom[1024];
+extern uint32_t rom[1024];
+extern uint8_t ram[1024];  // byte-addressed memory
 
 bool init_rom(const char* path);
 uint32_t sign_fix(uint32_t sour, int len);
@@ -44,6 +45,10 @@ static void expect_true(const char* what, bool ok) {
   std::printf("  [%s] %s\n", ok ? "PASS" : "FAIL", what);
 }
 
+static void poke32(uint32_t addr, uint32_t val) {
+  for (int i = 0; i < 4; i++) ram[addr + i] = (uint8_t)(val >> (8 * i));
+}
+
 static const char* pick_file(const char* in_cwd, const char* in_root) {
   std::ifstream f(in_cwd);
   if (f) return in_cwd;
@@ -61,6 +66,7 @@ int main(int argc, char** argv) {
   const char* prog = pick_program(argc, argv);
   const char* neg = pick_file("addi_neg.hex", "csrc/addi_neg.hex");
   const char* alu = pick_file("add_lui.hex", "csrc/add_lui.hex");
+  const char* mem = pick_file("mem.hex", "csrc/mem.hex");
 
   std::printf("== 1. init_rom ==\n");
   reset();
@@ -210,6 +216,41 @@ int main(int argc, char** argv) {
   expect("lui/add with rd=x0 leave x0", 0, gpr[0]);
   expect("add x16,x0,x3", 0x0000002a, gpr[16]);
   expect("pc after 18 instructions", 0x48, pc);
+
+  std::printf("== 13. lw/lbu/sw/sb: byte-addressed memory at a=0x100 ==\n");
+  reset();
+  poke32(0x100, 0x12345678);  // M[a]
+  poke32(0x108, 0xaabbccdd);  // M[a+8]
+  poke32(0x0fc, 0x11223344);  // M[a-4]
+  expect_true("memory image -> true", init_rom(mem));
+  for (int i = 0; i < 28; i++) {
+    std::printf("    pc=0x%08x instr=0x%08x\n", pc, rom[pc >> 2]);
+    cycle_emu();
+  }
+  expect("addi x1,x0,0x100 (a)", 0x00000100, gpr[1]);
+  expect("lw x2,0(a)", 0x12345678, gpr[2]);
+  expect("lbu x3,0(a)", 0x00000078, gpr[3]);
+  expect("lbu x4,1(a)", 0x00000056, gpr[4]);
+  expect("lbu x5,2(a)", 0x00000034, gpr[5]);
+  expect("lbu x6,3(a)", 0x00000012, gpr[6]);
+  expect("lui+add -> x7 = 0x12345678", 0x12345678, gpr[7]);
+  expect("addi x8 = 0x678", 0x00000678, gpr[8]);
+  expect("sw x7,4(a); lw x9,4(a)", 0x12345678, gpr[9]);
+  expect("lbu x10,4(a) (sw byte 0)", 0x00000078, gpr[10]);
+  expect("lbu x11,5(a) (sw byte 1)", 0x00000056, gpr[11]);
+  expect("lbu x12,6(a) (sw byte 2)", 0x00000034, gpr[12]);
+  expect("lbu x13,7(a) (sw byte 3)", 0x00000012, gpr[13]);
+  expect("lbu x14,8(a) before sb", 0x000000dd, gpr[14]);
+  expect("sb x7,8(a); lw x15,8(a)", 0xaabbcc78, gpr[15]);
+  expect("lbu x16,8(a) after sb", 0x00000078, gpr[16]);
+  expect("lbu x17,9(a) after sb (untouched)", 0x000000cc, gpr[17]);
+  expect("lbu x18,11(a) after sb (untouched)", 0x000000aa, gpr[18]);
+  expect("sw x7,36(a); lw x19,36(a)", 0x12345678, gpr[19]);
+  expect("lw x20,-4(a)", 0x11223344, gpr[20]);
+  expect("lbu x21,-4(a)", 0x00000044, gpr[21]);
+  expect("sb x7,-4(a); lw x22,-4(a)", 0x11223378, gpr[22]);
+  expect("lbu x23,-1(a) after sb", 0x00000011, gpr[23]);
+  expect("pc after 28 instructions", 0x00000070, pc);
 
   std::printf("\n%d checks, %d failed\n", total, fails);
   return fails ? 1 : 0;

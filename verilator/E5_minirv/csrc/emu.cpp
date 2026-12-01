@@ -4,9 +4,15 @@
 #include <fstream>
 #include <utility>
 
+#define ITypInit                               \
+    uint32_t rd = get_pos(cmd, 7, 11);         \
+    uint32_t vrs1 = gpr[get_pos(cmd, 15, 19)]; \
+    uint32_t imm = sign_fix(get_pos(cmd, 20, 31), 12)
+
 uint32_t pc = 0;
 uint32_t gpr[32];
-uint32_t ram[1024], rom[1024];
+uint32_t rom[1024];
+uint8_t ram[1024];
 
 bool init_rom(const char* path) {
     std::ifstream fin(path);
@@ -40,11 +46,23 @@ void wri_gpr(uint32_t addr, uint32_t val) {
     }
 }
 
+uint32_t read_ram(uint32_t addr, int byte_len) {
+    uint32_t val = 0;
+    for (int i = 0; i < byte_len; i++) {
+        val |= ram[addr + i] << i * 8;
+    }
+    return val;
+}
+
+void wri_ram(uint32_t addr, uint32_t data, int byte_len) {
+    for (int i = 0; i < byte_len; i++) {
+        ram[addr + i] = get_pos(data, i * 8, i * 8 + 7);
+    }
+}
+
 void op_imm(uint32_t cmd) {
     // I type
-    uint32_t rd = get_pos(cmd, 7, 11);
-    uint32_t vrs1 = gpr[get_pos(cmd, 15, 19)];
-    uint32_t imm = sign_fix(get_pos(cmd, 20, 31), 12);
+    ITypInit;
 
     switch (get_pos(cmd, 12, 14))  // funct3
     {
@@ -60,6 +78,7 @@ void op_imm(uint32_t cmd) {
 }
 
 void op_gpr(uint32_t cmd) {
+    // R type
     uint32_t rd = get_pos(cmd, 7, 11);
     uint32_t vrs1 = gpr[get_pos(cmd, 15, 19)],
              vrs2 = gpr[get_pos(cmd, 20, 24)];
@@ -71,6 +90,43 @@ void op_gpr(uint32_t cmd) {
 
         default:
             printf("Unhandled op at pc %i \n", pc);
+            break;
+    }
+    pc += 4;
+}
+
+void op_mem_load(uint32_t cmd) {
+    ITypInit;
+    uint32_t addr = vrs1 + imm;
+    switch (get_pos(cmd, 12, 14)) {
+        case 0x2:
+            // lw
+            wri_gpr(rd, read_ram(addr, 4));
+            break;
+        case 0x4:
+            // lbu
+            wri_gpr(rd, read_ram(addr, 1));
+            break;
+        default:
+            break;
+    }
+    pc += 4;
+}
+
+void op_mem_store(uint32_t cmd) {
+    // S type
+    uint32_t imm =
+        sign_fix(get_pos(cmd, 7, 11) | (get_pos(cmd, 25, 31) << 5), 12);
+    uint32_t vrs1 = gpr[get_pos(cmd, 15, 19)];
+    uint32_t vrs2 = gpr[get_pos(cmd, 20, 24)];
+    switch (get_pos(cmd, 12, 14)) {
+        case 0x2:  // sw
+            wri_ram(vrs1 + imm, vrs2, 4);
+            break;
+        case 0x0:  // sb
+            ram[vrs1 + imm] = get_pos(vrs2, 0, 7);
+            break;
+        default:
             break;
     }
     pc += 4;
@@ -102,6 +158,12 @@ void cycle_emu() {
         case 0b0110111:  // lui
             wri_gpr(get_pos(cmd, 7, 11), get_pos(cmd, 12, 31) << 12);
             pc += 4;
+            break;
+        case 0b0000011:  // op mem load
+            op_mem_load(cmd);
+            break;
+        case 0b0100011:
+            op_mem_store(cmd);
             break;
         default:
             pc += 4;
