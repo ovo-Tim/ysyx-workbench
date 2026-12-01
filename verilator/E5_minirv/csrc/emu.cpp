@@ -165,6 +165,14 @@ void cycle_emu() {
         case 0b0100011:
             op_mem_store(cmd);
             break;
+        case 0b1110011: {  // ebreak
+            ITypInit;
+            if (imm == 0x1) {
+                printf("ebreak \n");
+                return;
+            }
+            break;
+        }
         default:
             pc += 4;
             printf("Unhandled op at pc %i \n", pc);
